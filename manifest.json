@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "Magnet Link One-Clicker",
+  "short_name": "Magnets+",
+  "version": "1.0.0",
+  "description": "One click of the toolbar icon adds every magnet link on the page you view to the torrent client your browser opens magnet links with. Logs what was added (whole days, default 90) and asks Yes/No before re-adding a name+size already in that window.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "512": "icons/icon-512.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Add all magnet links on this page to my torrent client",
+    "default_icon": {
+      "512": "icons/icon-512.png"
+    }
+  },
+  "background": {
+    "service_worker": "sw.js",
+    "scripts": [
+      "qb.js",
+      "sw.js"
+    ]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "magnet-link-one-clicker@dysfunction.dev",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  }
+}

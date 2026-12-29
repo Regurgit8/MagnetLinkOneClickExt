@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Magnet Link One-Clicker settings</title>
+<style>body { font: 13px "Segoe UI", sans-serif; margin: 12px; }
+label { display: block; margin-bottom: 4px; }
+.muted { color: #666; }</style>
+</head>
+<body>
+<h3>Magnet Link One-Clicker settings</h3>
+
+<label for="daysinp">Torrent-log period (whole days, 1&#8211;3650):
+<input type="number" min="1" max="3650" id="daysinp" value="90"></label>
+
+<label for="delayinp">Delay between magnet hand-offs, ms (0&#8211;5000, only used when your browser's
+magnet handler does the job):
+<input type="number" min="0" max="5000" id="delayinp" value="400"></label>
+
+<label for="portinp">qBittorrent WebUI port (1&#8211;65535):
+<input type="number" min="1" max="65535" id="portinp" value="8080"></label>
+
+<label for="hostinp">WebUI host:
+<input type="text" id="hostinp" value="127.0.0.1"></label>
+
+<label for="keyinp">WebUI API key (sent as Authorization: Bearer, the only credential this extension has):
+<input type="text" id="keyinp" value=""></label>
+
+<label for="qbenab">Use the WebUI transport (uncheck to let your browser&#8217;s magnet handler do the job):
+<input type="checkbox" id="qbenab" checked></label>
+
+<button id="saveBtn">Save</button>
+
+<p class="muted">The log period can also be changed from the popup that appears when you click
+the toolbar icon; the transport settings live here because they are typed once. Everything in
+one click of the icon still travels in ONE request to <code>/api/v2/torrents/add</code>
+(qBittorrent splits its <code>urls</code> field on newlines), so a whole page is queued without
+a single browser prompt. Stock qBittorrent sends no CORS headers at all, so a request typed
+from an ordinary page cannot read its reply &#8212; the extension works around that with a
+transport that does not need the reply, and it always names which rung actually ran.
+<b>The one credential is the API key, and it is enough:</b> against qBittorrent,
+a request from the extension&#8217;s own origin answers <b>401 Unauthorized and queues nothing</b>
+&#8212; from a page no credential can be sent at all (the <code>OPTIONS</code> preflight answers
+501 with no <code>Access-Control-*</code> headers, and <code>mode:'no-cors'</code> strips the
+header before sending), so a stock page cannot start a session. The service worker&#8217;s POST is
+not subject to CORS, so it carries <code>Authorization: Bearer &lt;key&gt;</code>, which is the
+spelling this build reads (Bearer answers <b>200</b>, the same key in an
+<code>X-API-KEY</code> header answers <b>403</b>) and past qBittorrent&#8217;s CSRF gate and
+starts an API-key session. <b>No client setting has to be touched:</b>
+<code>CSRFProtection</code> stays at its default and the &#8220;bypass authentication for
+local users&#8221; switch stays off. Paste the key qBittorrent prints in its own Web UI
+settings into the field above; leave it empty and uncheck the box if you would rather let
+your browser&#8217;s magnet handler do the job. The panel always names the rung that ran and says
+outright when a count could not be verified. <b>Saving is additive:</b> a field left empty keeps
+whatever is already stored, and an out-of-range value is ignored the same way, so a slip of the
+key can never move your qBittorrent address or eat the key. Reopening this page shows what is
+really stored, the key included, so the form never displays an empty field above a key
+that is already saved. Unchecking the box only records
+that the transport is off &#8212; the address and key stay, so switching back costs nothing.</p>
+
+<!-- The settings scripts come LAST: options.js takes the values out of the
+     form controls and attaches the Save handler, so it must run after the
+     controls exist. qb.js is loaded first because options.js normalizes
+     the transport fields through qbConfig, the same single source of
+     defaults the popup page uses. -->
+<script src="qb.js"></script>
+<script src="options.js"></script>
+</body>
+</html>
