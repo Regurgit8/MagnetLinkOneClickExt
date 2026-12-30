@@ -46,25 +46,15 @@ never has to be turned on.
 
 ## Fallback: the browser's magnet handler
 
-When the WebUI is off, disabled, or refuses the batch, links are handed to
-the torrent client configured as your browser's `magnet:` handler. The
-handling differs by browser:
-
-### Chromium / Edge
-
-Links are handed over **one at a time** from the extension's own
-`handoff.html` tab (opened in the background), because a pending
-"open in another application?" prompt blocks every later magnet navigation.
-The helper closes itself once the batch is done.
-
-### Firefox
-
-Firefox does not answer scripted magnet navigations, so instead the
-extension opens a **click-list page** with every magnet link on one page.
-Click each link once, with the mouse. The first click may show Firefox's
-"Allow this site to open the magnet link?" prompt — check **Always allow**
-and click **Open Link**; later clicks then open directly. The page stays
-open; close it when every link shows "clicked ✓".
+When the WebUI is off, disabled, or refuses the batch, every browser gets
+the same fallback: the extension opens a **click-list page** (`handoff.html`)
+with every magnet link on one page. Click each link once, with the mouse.
+The first click may show the browser's "Allow this site to open the magnet
+link?" prompt — check **Always allow** and click **Open Link**; later
+clicks then open directly. The page stays open; close it when every link
+shows "clicked ✓". An unconfirmed WebUI attempt (an unreadable reply or an
+HTTP error status) is treated as a refusal and falls through to this
+click-list, so a refused batch is never reported as added.
 
 ## Install (unpacked)
 

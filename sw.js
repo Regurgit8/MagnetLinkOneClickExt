@@ -4,9 +4,11 @@
 // links and hands the whole batch over in ONE postMessage; this worker asks
 // the user's torrent client to queue them and reports what the client
 // accepted. When the WebUI cannot take the batch, this worker also starts the
-// magnet-protocol hand-off: it stores the batch and opens handoff.html, because
-// the one-at-a-time sequence must outlive both the popup (the external-protocol
-// prompt destroys it) and this worker (Edge terminates it seconds later).
+// magnet-protocol hand-off: it stores the batch and opens handoff.html as an
+// active tab. That page renders every magnet as a real anchor for the user
+// to click once with the mouse, and it stays open. Scripted one-at-a-time
+// launches were measured refused on Firefox and blocked by pending prompts
+// on Edge, so they are retired.
 //
 // qb.js is the shared transport source: the popup page loads the same bytes as
 // <script src="qb.js">, this worker pulls them in with importScripts. A host
@@ -161,19 +163,15 @@ function rungHeadersFor(rungs, id) {
   return null;
 }
 
-// --- Fallback transport: Edge's magnet protocol handler ---------------------
+// --- Fallback transport: the click-list hand-off --------------------------
 //
-// The sequence is one-at-a-time because a pending external-protocol prompt
-// blocks every later magnet navigation (later tabs are replaced with
-// about:blank#blocked and the handler is never asked).
-//
-// It cannot run in the popup (the prompt takes focus, and the panel is
-// destroyed the instant it loses focus), and it cannot run here either:
-// this worker is terminated a few seconds after the message port that
-// woke it closes, which is far shorter than a prompt the user has not
-// answered yet. A document has no such lifetime, so the worker stores the
-// batch and opens handoff.html in a background tab; that page runs the
-// loop and closes itself when done.
+// Every browser gets the same fallback: the worker stores the batch and
+// opens handoff.html as an ACTIVE tab, and that page lists every magnet
+// as a real anchor for the user to click once with the mouse. Scripted
+// one-at-a-time launches were measured refused on Firefox and blocked by
+// pending prompts on Edge, so they are retired. The page stays open; it
+// never auto-navigates and never reports a done count, so the worker
+// replies immediately instead of waiting on a report that never comes.
 
 var HANDOFF_KEY_PREFIX = 'magnetHandoff:';
 var swHandoffWaiters = [];
@@ -198,16 +196,9 @@ async function swHandoffStore(job) {
   }
 }
 
-// Firefox detection for the background context: Firefox exposes the
-// `browser` global in event pages; Chromium/Edge never do. Gates only the
-// Firefox click-list reply shape below; every Chromium path is unchanged.
-function swIsFirefox() {
-  try { return typeof browser !== 'undefined' && !!(browser && browser.runtime); } catch (e) { return false; }
-}
-
-// Open the page that owns the sequence. It reads the stored job, so this only
-// has to create one background tab. The job carries an id so a completion
-// report can only ever settle the batch that produced it.
+// Open the click-list page. It reads the stored job, so this only has
+// to create one active tab (the user clicks the anchors there). The
+// job carries an id so concurrent hand-offs keep separate storage slots.
 async function swStartHandoff(uris, delayMs, active) {
   var job = {
     id: 'h' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
@@ -222,13 +213,10 @@ async function swStartHandoff(uris, delayMs, active) {
   return { tabId: swTabIdOf(created), id: job.id };
 }
 
-// The helper page reports the real count when it finishes. A worker that
-// outlives the message answers with it; one that does not leaves the popup to
-// report "handed off" without a count, which is what it does anyway once its
-// panel is gone.
-//
-// `batch` restricts the answer to the waiter for that batch, so a slow first
-// run can never mislabel a second one.
+// Legacy settle path for a 'magnethandoff-done' report. The click-list
+// page no longer sends one (it stays open for manual clicks), so this
+// normally settles nobody; it is kept so an old tab reporting back
+// cannot break the worker.
 function swHandoffSettle(msg, batch) {
   var list = swHandoffWaiters;
   var keep = [];
@@ -360,25 +348,13 @@ function swProcessHandoff(msg, reply) {
     return;
   }
   var delay = (typeof msg.delay === 'number' && msg.delay >= 0 && msg.delay <= 5000) ? msg.delay : 400;
-  swStartHandoff(v.uris, delay, swIsFirefox()).then(function (started) {
-    if (swIsFirefox()) {
-      // Firefox click-list: the handoff page never sends a done report (it
-      // stays open for manual clicks), so waiting on the waiter would hold
-      // the popup for the full 20 s settle timeout on every Yes. Answer
-      // immediately: the tab is open, the count is unknown by design.
-      reply({ via: 'magnet', kind: 'magnet', how: 'background', total: v.uris.length,
-        launched: null, failed: [], waiting: 0, sw: true });
-      return;
-    }
-    var waiter = { reply: reply, total: v.uris.length, tabId: started.tabId, batch: started.id };
-    swHandoffWaiters.push(waiter);
-    // A worker that is still alive answers when the helper page reports back.
-    // If it was restarted, the message port closed and the popup already
-    // reported what it could; the batch itself continues in the helper page.
-    setTimeout(function () {
-      if (swHandoffWaiters.indexOf(waiter) === -1) return; // already settled
-      swHandoffSettle(null, started.id); // answer "count unknown" rather than hang
-    }, 20000);
+  swStartHandoff(v.uris, delay, true).then(function () {
+    // The click-list page never sends a done report (it stays open for
+    // manual clicks), so waiting on a waiter would hold the popup for
+    // the full 20 s settle timeout on every Yes. Answer immediately:
+    // the tab is open, the count is unknown by design.
+    reply({ via: 'magnet', kind: 'magnet', how: 'background', total: v.uris.length,
+      launched: null, failed: [], waiting: 0, sw: true });
   }).catch(function (e) {
     reply({
       kind: 'sw-handoff-unavailable', launched: 0, total: v.uris.length, failed: [],

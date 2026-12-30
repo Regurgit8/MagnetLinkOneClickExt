@@ -20,16 +20,6 @@ var qbRoute = null; // { kind: webui|auth|off|unknown|magnet-disabled, detail }
 
 var root = document.getElementById('root');
 
-// Firefox detection, same shape as handoff.js: Firefox exposes browser.* in
-// every extension context; Chromium/Edge never do and never carry a
-// Firefox UA. Used only to gate Firefox-only UI and wording.
-function popupIsFirefox() {
-  try {
-    if (typeof window.browser === 'object' && typeof window.browser.runtime === 'object') return true;
-  } catch (e) { /* fall through */ }
-  try { return /Firefox\/[0-9]/.test(String(navigator.userAgent || '')); } catch (e2) { return false; }
-}
-
 // Registering this page via runtime.getURL keeps Edge/Chrome from blocking
 // first-party navigations to popup.html (known_pages registration).
 var selfPageUrl = chrome.runtime.getURL('popup.html');
@@ -546,12 +536,12 @@ async function transportFromPage(uris) {
   }
 }
 
-// Firefox-only WebUI refusal: a page-form reply that is unreadable or
-// carries an HTTP error status means the client did NOT queue the batch, so
-// Firefox treats an unconfirmed WebUI attempt as a refusal and falls
-// through to the click-list. Chromium/Edge keep the terminal behaviour.
-function ffWebUiRefused(r) {
-  return popupIsFirefox() && !!r &&
+// WebUI refusal: a page-form reply that is unreadable or carries an
+// HTTP error status means the client did NOT queue the batch, so an
+// unconfirmed WebUI attempt is treated as a refusal and falls through
+// to the click-list hand-off in every browser.
+function webUiRefused(r) {
+  return !!r &&
     (r.kind === 'unreadable' || r.kind === 'unreadable-error' ||
      (typeof r.status === 'number' && r.status >= 400));
 }
@@ -582,9 +572,9 @@ async function transportBatch(uris) {
       } else {
         var pg = await transportFromPage(uris);
         if (pg && pg.kind !== 'page-network-error' && pg.kind !== 'cred-refused') {
-          if (ffWebUiRefused(pg)) {
+          if (webUiRefused(pg)) {
             window.__qbRefused = pg;
-            pushOpenMode('webui-refused-fall-magnet-ff');
+            pushOpenMode('webui-refused-fall-magnet');
           } else {
             pg.via = pg.via || 'webui-page';
             return pg;
@@ -603,9 +593,9 @@ async function transportBatch(uris) {
       pushOpenMode('corsless-skip-worker');
       var pgc = await transportFromPage(uris);
       if (pgc && pgc.kind !== 'page-network-error' && pgc.kind !== 'cred-refused') {
-        if (ffWebUiRefused(pgc)) {
+        if (webUiRefused(pgc)) {
           window.__qbRefused = pgc;
-          pushOpenMode('webui-refused-fall-magnet-ff');
+          pushOpenMode('webui-refused-fall-magnet');
         } else {
           pgc.via = pgc.via || 'webui-page';
           return pgc;
@@ -620,9 +610,9 @@ async function transportBatch(uris) {
     }
   }
   pushOpenMode('magnet-handoff');
-  // Hand the batch to the background worker, which sequences one launch at a
-  // time outside this panel's lifetime. Only when this context has no worker
-  // does the same loop run here.
+  // Hand the batch to the background worker, which opens one click-list
+  // tab for the whole batch outside this panel's lifetime. Only when
+  // this context has no worker does the local hand-off loop run here.
   var viaSw = await handoffViaWorker(uris);
   var launched = 0;
   var how = 'background';
@@ -775,9 +765,7 @@ async function main() {
     root.appendChild(makeEl('p', 'warn',
       'qBittorrent WebUI not used (' + (qbRoute.detail || qbRoute.kind) +
       ') \u2014 links fall back to the browser\'s magnet handler' +
-      (popupIsFirefox()
-        ? ', on a click-list page: click each magnet link once and allow Firefox\'s prompt.'
-        : ', one staggered tab per link.') + ' ' +
+      ', on a click-list page: click each magnet link once and allow the browser\'s prompt.' + ' ' +
       (qbRoute.kind === 'auth' ? 'Paste qBittorrent\'s WebUI API key into the Options page field.' :
         'Enable the WebUI in qBittorrent and set its port on the Options page.')));
   }
@@ -817,8 +805,7 @@ async function main() {
           noBtn.textContent = yes ? 'No' : 'Skipped \u2713';
           yesBtn.disabled = noBtn.disabled = true;
           if (yes) {
-            // Awaited: "Yes to all" then runs its hand-offs one at a time, so
-            // Edge never has two magnet prompts pending at once (awaitPriorHandoff).
+            // Awaited so the row's Added line lands after the hand-off.
             await addOneSafe(it);
             root.appendChild(makeEl('p', 'ok', 'Added ' + (it.name || it.uri) + ' to the torrent client.'));
           } else {
@@ -842,36 +829,29 @@ async function main() {
     // exactly like clicking each row's own No button (and Yes to all matches
     // its per-row Yes: check marks + the Added line).
     yesAll.addEventListener('click', async function () {
-      // Firefox-only batching: the click-list fallback renders every URI in
-      // one handoff.html tab, so "Yes to all" must hand the whole set to
-      // transportBatch() once instead of one handoff tab per row.
-      // Chromium/Edge keep the sequential per-row path (one pending prompt at
-      // a time), and individual Yes clicks stay single-URI.
-      if (popupIsFirefox()) {
-        var batchItems = [];
-        for (var pF = 0; pF < pending.length; pF++) {
-          var pEntry = pending[pF];
-          if (pEntry.it.decided) continue;
-          pEntry.it.decided = true;
-          pEntry.yesBtn.textContent = 'Added ✓';
-          pEntry.noBtn.textContent = 'No';
-          pEntry.yesBtn.disabled = pEntry.noBtn.disabled = true;
-          batchItems.push(pEntry.it);
-        }
-        if (!batchItems.length) return;
-        for (var bLog = 0; bLog < batchItems.length; bLog++) await addLogEntry(batchItems[bLog]);
-        try {
-          await transportBatch(batchItems.map(function (it) { return it.uri; }));
-        } catch (e) {
-          console.error('[magnets+] Yes-to-all batch failed: ' + (e && e.message));
-        }
-        for (var bLine = 0; bLine < batchItems.length; bLine++) {
-          root.appendChild(makeEl('p', 'ok', 'Added ' + (batchItems[bLine].name || batchItems[bLine].uri) + ' to the torrent client.'));
-        }
-        return;
+      // Batching for every browser: the click-list fallback renders every
+      // URI in one handoff.html tab, so "Yes to all" hands the whole
+      // set to transportBatch() once instead of one handoff tab per row.
+      // Individual Yes clicks stay single-URI.
+      var batchItems = [];
+      for (var pF = 0; pF < pending.length; pF++) {
+        var pEntry = pending[pF];
+        if (pEntry.it.decided) continue;
+        pEntry.it.decided = true;
+        pEntry.yesBtn.textContent = 'Added ✓';
+        pEntry.noBtn.textContent = 'No';
+        pEntry.yesBtn.disabled = pEntry.noBtn.disabled = true;
+        batchItems.push(pEntry.it);
       }
-      for (var pA = 0; pA < pending.length; pA++) {
-        if (!pending[pA].it.decided) await pending[pA].actYes();
+      if (!batchItems.length) return;
+      for (var bLog = 0; bLog < batchItems.length; bLog++) await addLogEntry(batchItems[bLog]);
+      try {
+        await transportBatch(batchItems.map(function (it) { return it.uri; }));
+      } catch (e) {
+        console.error('[magnets+] Yes-to-all batch failed: ' + (e && e.message));
+      }
+      for (var bLine = 0; bLine < batchItems.length; bLine++) {
+        root.appendChild(makeEl('p', 'ok', 'Added ' + (batchItems[bLine].name || batchItems[bLine].uri) + ' to the torrent client.'));
       }
     });
     noAll.addEventListener('click', async function () {
@@ -889,7 +869,7 @@ async function main() {
     for (var f0 = 0; f0 < fresh.length; f0++) await addLogEntry(fresh[f0]);
     var freshUris = fresh.map(function (it) { return it.uri; });
     // One code path for every tier: transportBatch() decides from the probe
-    // whether that is a single WebUI POST or Edge's staggered hand-off.
+    // whether that is a single WebUI POST or the click-list hand-off.
     qbLast = await transportBatch(freshUris);
     if (qbLast.via === 'magnet') {
       var lm = qbLast.launched;
@@ -910,10 +890,7 @@ async function main() {
       }
       if (lm === undefined || lm === null) {
         root.appendChild(makeEl('p', 'ok',
-          popupIsFirefox()
-            ? 'Opened the Firefox click-list page with ' + fresh.length + ' magnet link(s) \u2014 click each link once and allow Firefox\'s prompt.'
-            : 'Handed ' + fresh.length + ' magnet link(s) to the background hand-off, which opens them one at a ' +
-              'time \u2014 it has not reported a final count to this panel.'));
+          'Opened the click-list page with ' + fresh.length + ' magnet link(s) \u2014 click each link once and allow the browser\'s prompt.'));
       } else {
         root.appendChild(makeEl('p', 'ok',
           'Added ' + lm + ' new torrent(s) to your client \u2014 your browser handed each magnet link to the torrent client you configured for magnet links.'));

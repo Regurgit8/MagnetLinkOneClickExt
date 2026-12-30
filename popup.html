@@ -4,18 +4,23 @@
 <meta charset="utf-8">
 <title>Magnet Link One-Clicker</title>
 <style>
-  /* Width: the toolbar-popup panel itself is sized by Edge/Chrome (a page
-     cannot ask for a bigger panel than the browser allows), so the document
-     keeps its natural, content-driven size - the browser uses that to pick
-     the panel - and #root simply fills that panel's width up to a 2340px cap.
-     The Yes/No rows and the log re-flow into 2-3 columns once the panel
-     is that wide.
+  /* Width: the toolbar-popup panel itself is sized by the browser (a page
+     cannot ask for a bigger panel than the browser allows), and the browser
+     measures the document's natural size to pick the panel. A short WebUI
+     success line would otherwise shrink the panel to a narrow column, while
+     the long fallback messages widen it - so #root carries a min-width of
+     800px (the browser's popup maximum in Chrome/Edge; Firefox clamps to
+     its own maximum, the same as the fallback). That makes the panel wide
+     in every state, not only when fallback text is rendered, and lets the
+     Yes/No rows and the log re-flow into 2-3 columns. max-width stays
+     2340px (3x the old 780px box) for wider containers.
      Do NOT set html/body to 100% (and never clip them with overflow:hidden):
      a percentage height resolves against the popup's initial viewport, so the
-     document collapses to a small square and everything below it is clipped. */
+     document collapses to a small square and everything below it is clipped -
+     which is exactly what Edge shows the user. */
   body { margin: 0; background: rgba(28, 28, 32, 0.96); color: #e8e8ee;
          font: 13px "Segoe UI", sans-serif; }
-  #root { padding: 10px 12px; max-width: 2340px; box-sizing: border-box; }
+  #root { padding: 10px 12px; min-width: 800px; max-width: 2340px; box-sizing: border-box; }
   h3 { font-size: 15px; margin: 8px 0 4px; }
   .badge { color: #bff8c8; background: #17381e; border: 1px solid #4f8a58;
            border-radius: 6px; padding: 4px 8px; margin: 0 0 6px; font-weight: 600; }
